@@ -116,6 +116,11 @@ leaves the engine uncreated (`WadUnavailable`). An explicit `-w` path
 that disagrees with an explicit `-g` / `FPRIME_STRESS_GAME` is refused
 at startup.
 
+The game is chosen once, when the binary starts: the library supports
+one engine per process, so changing from one game to the other means
+stopping the flight software (and `fprime-doom`) and starting it again
+with the other selection.
+
 Chex Quest is the property of General Mills. It was distributed free of
 charge but carries no open licence, so its files are not part of this
 repository, are never fetched implicitly, and must not be committed:

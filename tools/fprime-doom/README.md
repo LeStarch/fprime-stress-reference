@@ -33,6 +33,7 @@ ships the prebuilt plugin jar, so Maven is not needed).
 
 Options: `--game doom|chex` selects the game (default DOOM; Chex Quest
 is General Mills' property, so you must have the right to use the files
-you supply); `--no-app` skips launching the flight software (attach your
+you supply; to change game, stop `fprime-doom` and start it again);
+`--no-app` skips launching the flight software (attach your
 own); `--project-root DIR` overrides checkout auto-detection; all
 other arguments are forwarded to `fprime-yamcs`.
