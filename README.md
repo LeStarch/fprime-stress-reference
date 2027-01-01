@@ -50,10 +50,14 @@ pip install fprime-bootstrap
 fprime-bootstrap clone https://github.com/LeStarch/fprime-stress-reference.git
 cd fprime-stress-reference
 . fprime-venv/bin/activate
+pip install -r requirements.txt
 ```
 
-`fprime-bootstrap clone` recurses submodules, creates `fprime-venv/`,
-and installs `requirements.txt` (F Prime framework deps, the
+`fprime-bootstrap clone` recurses submodules and creates `fprime-venv/`.
+It also tries to install `requirements.txt`, but from the parent folder,
+where the file's `./lib` and `./tools` paths do not exist, so it reports
+`Invalid requirement`; the last command above installs it from the
+project root (F Prime framework deps, the
 `fprime-get-doom` CLI from `lib/fprime-stress/tools/fprime-get-doom`,
 the `fprime-doom` YAMCS launcher, and `fprime-yamcs`).
 
