@@ -264,7 +264,7 @@ int main(int argc, char* argv[]) {
                 break;
             case 'w':
                 if (::strlen(optarg) > Doom::DoomEngine::WAD_PATH_LENGTH_MAX) {
-                    Fw::Logger::log("WAD path too long (max %" PRI_FwSizeType " chars)\n",
+                    Fw::Logger::log("WAD path too long (max %" PRI_FwSizeType " bytes)\n",
                                     Doom::DoomEngine::WAD_PATH_LENGTH_MAX);
                     printUsage(argv[0]);
                     return 1;

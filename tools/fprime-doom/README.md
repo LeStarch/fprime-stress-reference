@@ -31,13 +31,25 @@ Recording** (download sent commands as an F Prime `.seq` file).
 Requires a JDK on the PATH (fprime-yamcs requirement; the pinned wheel
 ships the prebuilt plugin jar, so Maven is not needed).
 
-Stopping: Ctrl-C, or SIGTERM or SIGHUP sent to `fprime-doom`, stops
-everything it started (`fprime-yamcs`, YAMCS, the flight software and
+Stopping: Ctrl-C, Ctrl-\\, closing the terminal, or SIGTERM, SIGHUP or
+SIGQUIT sent to `fprime-doom`, stops everything it started (`fprime-yamcs`, YAMCS, the flight software and
 the helper processes) and frees the ports. It first asks for an orderly
 shutdown, and kills what is still running after 15 seconds, or at once
 on a second signal. The exit code is 128 plus the signal number. If
 `fprime-yamcs` exits by itself, `fprime-doom` stops the rest and exits
-with its code. It only ever signals processes it started.
+with its code. It only ever signals processes it started. A signal that
+was ignored when `fprime-doom` started stays ignored, so
+`nohup fprime-doom` survives SIGHUP.
+
+`fprime-doom` cannot act on SIGKILL: `kill -9` of the launcher leaves
+`fprime-yamcs`, YAMCS, the flight software and the helpers running, the
+ports taken, and a temporary `.yml` in the temporary directory. Clean up
+by stopping the group they run in; its id is the PID of `fprime-yamcs`:
+
+```bash
+pgrep -o -f fprime-yamcs           # the oldest match is fprime-yamcs itself
+kill -INT -- -<that PID>           # the whole group; -KILL if it stays
+```
 
 Options: `--game doom|chex` selects the game (default DOOM; Chex Quest
 is General Mills' property, so you must have the right to use the files

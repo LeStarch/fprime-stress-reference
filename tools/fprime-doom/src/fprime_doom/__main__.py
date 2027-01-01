@@ -50,7 +50,7 @@ GAME_FILES = {
 }
 
 # Signals that stop the launcher and everything it started.
-STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 # Stop sequence sent to the launched process group: each signal, then the
 # seconds to wait for the group to empty before the next one. SIGINT is
 # first because it is the orderly shutdown fprime-yamcs implements.
@@ -60,6 +60,25 @@ STOP_SEQUENCE = (
     (signal.SIGKILL, 5.0),
 )
 POLL_SECONDS = 0.1
+
+
+def say(message: str, stream=None) -> None:
+    """ Print a message; a closed terminal must never stop the launcher
+
+    When the stream is gone (its terminal was closed) it is pointed at
+    the null device, so nothing printed later can fail either.
+    """
+    stream = sys.stdout if stream is None else stream
+    try:
+        print(message, file=stream, flush=True)
+    except (OSError, ValueError):
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            if null != stream.fileno():
+                os.dup2(null, stream.fileno())
+                os.close(null)
+        except (OSError, ValueError):
+            pass
 
 
 def group_exists(group: int) -> bool:
@@ -79,6 +98,16 @@ def signal_group(group: int, signum: int) -> None:
         os.killpg(group, signum)
     except ProcessLookupError:
         pass
+
+
+def heed_stop_sequence() -> None:
+    """ In the launched command: act on the signals of the stop sequence
+
+    A launcher started with SIGINT ignored (a background job of a script)
+    would pass that on, and the orderly stop would be ignored too.
+    """
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, signal.SIG_DFL)
 
 
 def stop_group(child: subprocess.Popen, received: list, sequence=STOP_SEQUENCE) -> bool:
@@ -108,7 +137,7 @@ def stop_group(child: subprocess.Popen, received: list, sequence=STOP_SEQUENCE) 
                 break
             time.sleep(POLL_SECONDS)
         if impatient:
-            print(f"[INFO] fprime-doom: {signal.Signals(received[-1]).name} during the stop; killing what remains", flush=True)
+            say(f"[INFO] fprime-doom: {signal.Signals(received[-1]).name} during the stop; killing what remains")
             step = len(sequence) - 1
         else:
             step += 1
@@ -127,24 +156,30 @@ def run_and_stop(command, cwd, env=None, sequence=STOP_SEQUENCE) -> int:
     received = []
     previous = {}
     for signum in STOP_SIGNALS:
-        previous[signum] = signal.signal(signum, lambda number, _frame: received.append(number))
+        # A signal ignored on entry (nohup, a background job) stays ignored.
+        if signal.getsignal(signum) is not signal.SIG_IGN:
+            previous[signum] = signal.signal(signum, lambda number, _frame: received.append(number))
+    child = None
     try:
-        child = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+        child = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True, preexec_fn=heed_stop_sequence)
         while not received and child.poll() is None:
             time.sleep(POLL_SECONDS)
         if received:
-            print(f"[INFO] fprime-doom: {signal.Signals(received[0]).name} received; stopping {command[0]}", flush=True)
+            say(f"[INFO] fprime-doom: {signal.Signals(received[0]).name} received; stopping {command[0]}")
         elif group_exists(child.pid):
-            print(f"[INFO] fprime-doom: {command[0]} exited with {child.returncode}; stopping what it left running", flush=True)
-        if not stop_group(child, received, sequence):
-            print(f"[ERROR] fprime-doom: processes of group {child.pid} are still running", file=sys.stderr, flush=True)
-        if received:
-            return 128 + received[0]
-        # A command killed by a signal is reported the way a shell does.
-        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+            say(f"[INFO] fprime-doom: {command[0]} exited with {child.returncode}; stopping what it left running")
     finally:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
+        # Whatever happened above, nothing this launcher started is left.
+        try:
+            if child is not None and not stop_group(child, received, sequence):
+                say(f"[ERROR] fprime-doom: processes of group {child.pid} are still running", sys.stderr)
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+    if received:
+        return 128 + received[0]
+    # A command killed by a signal is reported the way a shell does.
+    return child.returncode if child.returncode >= 0 else 128 - child.returncode
 
 
 def find_project_root(start: Path) -> Path:
@@ -187,8 +222,11 @@ def ensure_game_files(game: str, project_root: Path, deployment_dir: Path) -> No
             "DOOM was not started in its place."
         )
     wad = data / missing[0]
-    print(f"[INFO] {wad} missing; fetching shareware WAD with fprime-get-doom", flush=True)
-    if run_and_stop(["fprime-get-doom"], cwd=project_root) != 0 or not wad.is_file():
+    say(f"[INFO] {wad} missing; fetching shareware WAD with fprime-get-doom")
+    code = run_and_stop(["fprime-get-doom"], cwd=project_root)
+    if code > 128:
+        raise SystemExit(code)  # stopped by a signal
+    if code != 0 or not wad.is_file():
         raise SystemExit("[ERROR] fprime-get-doom failed; provide a WAD manually and retry.")
 
 
@@ -250,8 +288,8 @@ def launch(argv=None):
     # The binary launched by fprime-yamcs inherits this environment.
     environment = dict(os.environ)
     environment[GAME_ENVIRONMENT_VARIABLE] = args.game
-    print(f"[INFO] fprime-doom: game={args.game}: {' '.join(command)}", flush=True)
-    print("[INFO] YAMCS web UI: http://localhost:8090 - click the DOOM button, then Start.", flush=True)
+    say(f"[INFO] fprime-doom: game={args.game}: {' '.join(command)}")
+    say("[INFO] YAMCS web UI: http://localhost:8090 - click the DOOM button, then Start.")
     try:
         # Run from the project root so the binary's relative WAD search works.
         return run_and_stop(command, cwd=project_root, env=environment)

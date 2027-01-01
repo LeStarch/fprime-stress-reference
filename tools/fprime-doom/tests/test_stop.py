@@ -4,10 +4,13 @@ Each test runs run_and_stop in a driver process of its own (so the stop
 signals never reach pytest) around a stand-in "fprime-yamcs" that starts
 a helper of its own, as the real one starts java and the flight software.
 """
+import fcntl
 import os
+import pty
 import signal
 import subprocess
 import sys
+import termios
 import textwrap
 import time
 from pathlib import Path
@@ -34,7 +37,7 @@ STAND_IN = textwrap.dedent("""
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    else:
+    elif mode != "plain":
         signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
     if role == "parent":
         helper = subprocess.Popen([sys.executable, __file__, mode, pid_file, "helper"])
@@ -59,21 +62,41 @@ def alive(pid: int) -> bool:
 class Run:
     """ One driver process with its stand-in and helper """
 
-    def __init__(self, tmp_path: Path, mode: str):
+    def __init__(self, tmp_path: Path, mode: str, terminal: bool = False, ignore=()):
         driver = tmp_path / "driver.py"
         stand_in = tmp_path / "stand_in.py"
         self.pid_file = tmp_path / "pids"
         driver.write_text(DRIVER)
         stand_in.write_text(STAND_IN)
         environment = dict(os.environ, PYTHONPATH=str(SOURCE))
+        self.master = None
+        streams = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if terminal:
+            # The driver leads a session whose controlling terminal is a
+            # pseudo-terminal, as under a terminal emulator.
+            self.master, slave = pty.openpty()
+            streams = dict(stdin=slave, stdout=slave, stderr=slave)
+
+        def prepare():
+            for signum in ignore:
+                signal.signal(signum, signal.SIG_IGN)
+            if terminal:
+                fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         self.driver = subprocess.Popen(
             [sys.executable, str(driver), str(stand_in), mode, str(self.pid_file)],
-            env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            env=environment, start_new_session=True, preexec_fn=prepare, **streams)
+        if terminal:
+            os.close(slave)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and not (self.pid_file.exists() and self.pid_file.read_text().count(" ")):
             time.sleep(0.02)
         self.parent, self.helper = (int(pid) for pid in self.pid_file.read_text().split())
         time.sleep(0.3)  # let the helper install its handlers
+
+    def close_terminal(self):
+        """ Close the terminal: SIGHUP to the driver, and its output fails """
+        os.close(self.master)
+        self.master = None
 
     def finish(self, timeout: float):
         """ Wait for the driver; returns (exit code, output, seconds) """
@@ -82,6 +105,8 @@ class Run:
         return self.driver.returncode, output, time.monotonic() - start
 
     def kill(self):
+        if self.master is not None:
+            os.close(self.master)
         for pid in (self.driver.pid, self.parent, self.helper):
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -93,15 +118,15 @@ class Run:
 def start(tmp_path):
     runs = []
 
-    def make(mode):
-        runs.append(Run(tmp_path, mode))
+    def make(mode, **options):
+        runs.append(Run(tmp_path, mode, **options))
         return runs[-1]
     yield make
     for run in runs:
         run.kill()
 
 
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT])
 def test_stop_signal_stops_the_group(start, signum):
     run = start("polite")
     os.kill(run.driver.pid, signum)
@@ -157,3 +182,58 @@ def test_processes_outside_the_group_are_left_alone(start):
     finally:
         bystander.kill()
         bystander.wait()
+
+
+@pytest.mark.parametrize("mode", ["polite", "stubborn"])
+def test_closing_the_terminal_stops_the_group(start, mode):
+    run = start(mode, terminal=True)
+    run.close_terminal()
+    code, _, seconds = run.finish(10)
+    assert code == 128 + signal.SIGHUP
+    assert not alive(run.parent) and not alive(run.helper)
+    assert seconds < (1.0 if mode == "polite" else 4.0)
+
+
+def test_failing_output_does_not_skip_the_stop(start, tmp_path):
+    """ say() on a dead stream neither raises nor leaves the stream broken """
+    script = tmp_path / "say.py"
+    script.write_text(textwrap.dedent("""
+        import os, sys
+        from fprime_doom.__main__ import say
+        os.close(1)
+        say("lost")
+        say("lost again")
+        print("later output", flush=True)
+        sys.exit(3)
+    """))
+    result = subprocess.run([sys.executable, str(script)], env=dict(os.environ, PYTHONPATH=str(SOURCE)),
+                            stderr=subprocess.PIPE, text=True)
+    assert result.returncode == 3
+    assert result.stderr == ""
+
+
+def test_signal_ignored_on_entry_stays_ignored(start):
+    """ As under nohup: SIGHUP is ignored, SIGTERM still stops everything """
+    run = start("polite", ignore=(signal.SIGHUP,))
+    os.kill(run.driver.pid, signal.SIGHUP)
+    time.sleep(1.0)
+    assert run.driver.poll() is None
+    assert alive(run.parent) and alive(run.helper)
+    os.kill(run.driver.pid, signal.SIGTERM)
+    code, output, _ = run.finish(10)
+    assert code == 128 + signal.SIGTERM
+    assert "SIGHUP" not in output
+    assert not alive(run.parent) and not alive(run.helper)
+
+
+def test_orderly_stop_works_when_sigint_was_ignored_on_entry(start):
+    """ As a background job of a script: the stop still begins with SIGINT """
+    run = start("plain", ignore=(signal.SIGINT,))
+    os.kill(run.driver.pid, signal.SIGINT)
+    time.sleep(0.5)
+    assert run.driver.poll() is None and alive(run.parent)
+    os.kill(run.driver.pid, signal.SIGTERM)
+    code, _, seconds = run.finish(10)
+    assert code == 128 + signal.SIGTERM
+    assert not alive(run.parent) and not alive(run.helper)
+    assert seconds < 1.0
