@@ -31,6 +31,14 @@ Recording** (download sent commands as an F Prime `.seq` file).
 Requires a JDK on the PATH (fprime-yamcs requirement; the pinned wheel
 ships the prebuilt plugin jar, so Maven is not needed).
 
+Stopping: Ctrl-C, or SIGTERM or SIGHUP sent to `fprime-doom`, stops
+everything it started (`fprime-yamcs`, YAMCS, the flight software and
+the helper processes) and frees the ports. It first asks for an orderly
+shutdown, and kills what is still running after 15 seconds, or at once
+on a second signal. The exit code is 128 plus the signal number. If
+`fprime-yamcs` exits by itself, `fprime-doom` stops the rest and exits
+with its code. It only ever signals processes it started.
+
 Options: `--game doom|chex` selects the game (default DOOM; Chex Quest
 is General Mills' property, so you must have the right to use the files
 you supply; to change game, stop `fprime-doom` and start it again);

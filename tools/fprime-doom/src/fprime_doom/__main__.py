@@ -8,7 +8,10 @@ deployment needs:
   archived, never parameter-cached),
 - launches the flight software binary alongside YAMCS,
 - fetches the shareware DOOM WAD first if it is missing,
-- selects the game: DOOM (default) or Chex Quest (--game chex).
+- selects the game: DOOM (default) or Chex Quest (--game chex),
+- stops everything it started (fprime-yamcs, YAMCS, the flight software
+  and the helper processes) when it receives SIGINT, SIGTERM or SIGHUP,
+  or when fprime-yamcs exits.
 
 Run from anywhere inside the fprime-stress-reference checkout:
 
@@ -21,9 +24,11 @@ user who has the right to use it fetches it explicitly with
 """
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 # Channels that must flow in and out of YAMCS without being archived.
@@ -43,6 +48,103 @@ GAME_FILES = {
     "doom": ["doom1.wad"],
     "chex": ["chex.wad"],
 }
+
+# Signals that stop the launcher and everything it started.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+# Stop sequence sent to the launched process group: each signal, then the
+# seconds to wait for the group to empty before the next one. SIGINT is
+# first because it is the orderly shutdown fprime-yamcs implements.
+STOP_SEQUENCE = (
+    (signal.SIGINT, 10.0),
+    (signal.SIGTERM, 5.0),
+    (signal.SIGKILL, 5.0),
+)
+POLL_SECONDS = 0.1
+
+
+def group_exists(group: int) -> bool:
+    """ Whether any process is left in the process group """
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def signal_group(group: int, signum: int) -> None:
+    """ Send signum to the process group; a group that is already gone is fine """
+    try:
+        os.killpg(group, signum)
+    except ProcessLookupError:
+        pass
+
+
+def stop_group(child: subprocess.Popen, received: list, sequence=STOP_SEQUENCE) -> bool:
+    """ Stop the process group led by child; True when nothing is left of it
+
+    Walks the stop sequence, waiting after each signal for the group to
+    empty. A stop signal that arrives during the stop (received grows)
+    skips straight to the last step, SIGKILL.
+    """
+    group = child.pid
+    seen = len(received)
+    step = 0
+    while step < len(sequence):
+        signum, wait_seconds = sequence[step]
+        if not group_exists(group):
+            break
+        signal_group(group, signum)
+        deadline = time.monotonic() + wait_seconds
+        impatient = False
+        while time.monotonic() < deadline:
+            child.poll()  # reap, so that the group can empty
+            if not group_exists(group):
+                break
+            if len(received) > seen and step < len(sequence) - 1:
+                seen = len(received)
+                impatient = True
+                break
+            time.sleep(POLL_SECONDS)
+        if impatient:
+            print(f"[INFO] fprime-doom: {signal.Signals(received[-1]).name} during the stop; killing what remains", flush=True)
+            step = len(sequence) - 1
+        else:
+            step += 1
+    child.poll()
+    return not group_exists(group)
+
+
+def run_and_stop(command, cwd, env=None, sequence=STOP_SEQUENCE) -> int:
+    """ Run command in its own process group and leave nothing of it behind
+
+    The command and all it starts form one process group, so only
+    processes this launcher started are ever signalled. Returns the
+    command's exit code, or 128 + signal number when a stop signal ended
+    the run or a signal killed the command.
+    """
+    received = []
+    previous = {}
+    for signum in STOP_SIGNALS:
+        previous[signum] = signal.signal(signum, lambda number, _frame: received.append(number))
+    try:
+        child = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+        while not received and child.poll() is None:
+            time.sleep(POLL_SECONDS)
+        if received:
+            print(f"[INFO] fprime-doom: {signal.Signals(received[0]).name} received; stopping {command[0]}", flush=True)
+        elif group_exists(child.pid):
+            print(f"[INFO] fprime-doom: {command[0]} exited with {child.returncode}; stopping what it left running", flush=True)
+        if not stop_group(child, received, sequence):
+            print(f"[ERROR] fprime-doom: processes of group {child.pid} are still running", file=sys.stderr, flush=True)
+        if received:
+            return 128 + received[0]
+        # A command killed by a signal is reported the way a shell does.
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 def find_project_root(start: Path) -> Path:
@@ -85,9 +187,8 @@ def ensure_game_files(game: str, project_root: Path, deployment_dir: Path) -> No
             "DOOM was not started in its place."
         )
     wad = data / missing[0]
-    print(f"[INFO] {wad} missing; fetching shareware WAD with fprime-get-doom")
-    result = subprocess.run(["fprime-get-doom"], cwd=project_root)
-    if result.returncode != 0 or not wad.is_file():
+    print(f"[INFO] {wad} missing; fetching shareware WAD with fprime-get-doom", flush=True)
+    if run_and_stop(["fprime-get-doom"], cwd=project_root) != 0 or not wad.is_file():
         raise SystemExit("[ERROR] fprime-get-doom failed; provide a WAD manually and retry.")
 
 
@@ -113,7 +214,8 @@ def parse_args(argv):
     return args, passthrough
 
 
-def main(argv=None):
+def launch(argv=None):
+    """ Check the checkout, then run fprime-yamcs with the flight software until stopped """
     args, passthrough = parse_args(sys.argv[1:] if argv is None else argv)
     project_root = (args.project_root or find_project_root(Path.cwd())).resolve()
     deployment_dir = find_deployment_dir(project_root)
@@ -148,14 +250,22 @@ def main(argv=None):
     # The binary launched by fprime-yamcs inherits this environment.
     environment = dict(os.environ)
     environment[GAME_ENVIRONMENT_VARIABLE] = args.game
-    print(f"[INFO] fprime-doom: game={args.game}: {' '.join(command)}")
-    print("[INFO] YAMCS web UI: http://localhost:8090 - click the DOOM button, then Start.")
+    print(f"[INFO] fprime-doom: game={args.game}: {' '.join(command)}", flush=True)
+    print("[INFO] YAMCS web UI: http://localhost:8090 - click the DOOM button, then Start.", flush=True)
     try:
         # Run from the project root so the binary's relative WAD search works.
-        return subprocess.run(command, cwd=project_root, env=environment).returncode
+        return run_and_stop(command, cwd=project_root, env=environment)
     finally:
         if empty_config is not None:
             empty_config.unlink(missing_ok=True)
+
+
+def main(argv=None):
+    """ Console entry point: Ctrl-C outside a launched run exits without a traceback """
+    try:
+        return launch(argv)
+    except KeyboardInterrupt:
+        return 128 + signal.SIGINT
 
 
 if __name__ == "__main__":
