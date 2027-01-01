@@ -4,7 +4,8 @@ One-shot launcher for running the fprime-stress-reference deployment
 under YAMCS with the DOOM web display:
 
 ```sh
-fprime-doom
+fprime-doom               # DOOM (default)
+fprime-doom --game chex   # Chex Quest
 ```
 
 It wraps [`fprime-yamcs`](https://github.com/fprime-community/fprime-yamcs)
@@ -12,11 +13,15 @@ and, from the project checkout, automatically:
 
 - resolves the built deployment binary and JSON dictionary under
   `build-artifacts/`,
-- fetches the shareware WAD with `fprime-get-doom` if it is missing,
+- fetches the shareware DOOM WAD with `fprime-get-doom` if it is missing,
+- selects the game the flight software runs (`--game doom|chex`, passed
+  to the binary as `FPRIME_STRESS_GAME`); Chex Quest needs your own
+  `chex.wad` and `chex.deh` in the deployment's `data/` directory, is
+  never fetched implicitly, and is never replaced by DOOM when missing,
 - loads the `doom-display` yamcs-web extension from
   `lib/fprime-stress/yamcs-plugin/`,
 - marks the `DoomSubtopology.frameTlmProcessor.FrameRow*` / `PaletteOut` channels
-  realtime-only so the ~9 MB/s frame stream is never archived,
+  realtime-only so the ~2.4 MB/s frame stream is never archived,
 - launches the flight software alongside YAMCS.
 
 Open http://localhost:8090, click the floating **DOOM** button, press
@@ -26,6 +31,8 @@ Recording** (download sent commands as an F Prime `.seq` file).
 Requires a JDK on the PATH (fprime-yamcs requirement; the pinned wheel
 ships the prebuilt plugin jar, so Maven is not needed).
 
-Options: `--no-app` skips launching the flight software (attach your
+Options: `--game doom|chex` selects the game (default DOOM; Chex Quest
+is General Mills' property, so you must have the right to use the files
+you supply); `--no-app` skips launching the flight software (attach your
 own); `--project-root DIR` overrides checkout auto-detection; all
 other arguments are forwarded to `fprime-yamcs`.

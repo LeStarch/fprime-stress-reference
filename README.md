@@ -89,6 +89,35 @@ https://github.com/nasa/fprime/issues/5185 for the upstream fix).
 id Software. See the `lib/fprime-stress` README for the licensing
 discussion.
 
+### Choose the game: DOOM or Chex Quest
+
+DOOM is the default. One option selects Chex Quest instead:
+
+| How you launch | DOOM (default) | Chex Quest |
+|-|-|-|
+| `fprime-doom` (YAMCS + flight software) | `fprime-doom` | `fprime-doom --game chex` |
+| The binary directly | no option, or `-g doom` | `-g chex` |
+| `fprime-gds` / `fprime-yamcs` auto-launch | nothing | `FPRIME_STRESS_GAME=chex` in the environment |
+
+`-g` (and `FPRIME_STRESS_GAME`, which the binary reads when `-g` is
+absent because the ground launchers cannot pass options to it) selects
+which WAD the default search looks for: `doom1.wad` or `chex.wad`, in
+the same three locations. The engine identifies Chex Quest by the file
+name `chex.wad` and loads `chex.deh` from the same directory, so both
+files go in `build-artifacts/<platform>/<deployment>/data/`.
+
+The selected game is never replaced by the other one. If its files are
+missing, `fprime-doom` stops with an error before launching anything,
+and the binary started directly reports the paths it searched and
+leaves the engine uncreated (`WadUnavailable`). An explicit `-w` path
+that disagrees with an explicit `-g` / `FPRIME_STRESS_GAME` is refused
+at startup.
+
+Chex Quest is the property of General Mills. It was distributed free of
+charge but carries no open licence, so its files are not part of this
+repository, are never fetched implicitly, and must not be committed:
+you must have the right to use the copy you supply.
+
 ### Cross-compile
 
 The standard F Prime toolchains for arm32 and arm64 work without any
@@ -116,10 +145,11 @@ fprime-doom
 Click the floating **DOOM** button in the YAMCS web UI, then **Start**
 in the panel — the engine does not start on its own. The panel renders
 frames, forwards keyboard input as commands, and offers Stop/Reset.
-The display size follows the compile-time `Doom.DOWNSAMPLE_FACTOR`
-configured in `lib/fprime-stress/Doom/DoomConfig/DoomConfig.fpp`; the
-packet list in `Top/ReferenceDeploymentPackets.fppi` is written for factor 2
-and must be updated together with it.
+The display size follows the compile-time frame geometry configured in
+`lib/fprime-stress/Doom/DoomConfig/DoomConfig.fpp` (the library default
+is DOOM's native 320 x 200 frame with `Doom.DOWNSAMPLE_FACTOR` 1); the
+packet list in `Top/ReferenceDeploymentPackets.fppi` is written for the
+resulting 200 rows of 320 pixels and must be updated together with it.
 
 The project-local `fprime-gds.yml` still configures the python GDS
 (UDP transport, CCSDS framing, ports — see "Communications" below) for
@@ -131,7 +161,8 @@ fprime-gds
 
 For cross-compiled deployments or runs from a different working
 directory, override the WAD path explicitly with `-w` on the binary
-or pass `--app <path>` to fprime-gds.
+or pass `--app <path>` to fprime-gds. The default WAD search names the
+`Linux` build-artifacts directory; on other platforms pass `-w`.
 
 ## Communications: CCSDS TM/TC frames over UDP
 
@@ -164,10 +195,12 @@ The `fprime-doom` CLI (installed by `requirements.txt` from
 the doom-display web extension from `lib/fprime-stress/yamcs-plugin/`,
 realtime-only filtering of the `DoomSubtopology.frameTlmProcessor.FrameRow*` /
 `PaletteOut` channels (the multi-MB/s frame stream is never archived),
-WAD auto-fetch, and flight-software launch:
+shareware DOOM WAD auto-fetch, game selection, and flight-software
+launch:
 
 ```sh
-fprime-doom
+fprime-doom               # DOOM
+fprime-doom --game chex   # Chex Quest (needs your own chex.wad + chex.deh)
 ```
 
 Open http://localhost:8090, click the floating **DOOM** button, press

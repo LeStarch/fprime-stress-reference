@@ -5,7 +5,7 @@ module ComCcsdsConfig {
 
     # ComCcsds queue sizes are deliberately oversized for the DOOM
     # stress demo. Each 35 Hz cycle packetizes Doom.DOWNSAMPLED_HEIGHT
-    # FrameRow packets (200 at DOWNSAMPLE_FACTOR 2) plus Engine and
+    # FrameRow packets (200 for the native 320x200 frame) plus Engine and
     # Palette: ~202 packets/cycle, ~7,070 ComQueue enqueues/s. The
     # comQueue and aggregator queues must each hold one full burst
     # without slipping while the framer drains it.
@@ -30,8 +30,8 @@ module ComCcsdsConfig {
     }
 
     # tlm depth holds ~10 cycles of the 202-packet burst (FrameRow000..199
-    # at DOWNSAMPLE_FACTOR 2 plus Engine/Palette); recompute if the
-    # factor changes.
+    # for the native 320x200 frame plus Engine/Palette); recompute if
+    # the frame geometry changes.
     module QueueDepths {
         constant events      = 200
         constant tlm         = 2048
@@ -51,7 +51,7 @@ module ComCcsdsConfig {
 
     module BuffMgr {
         # DOOM telemetry: a FrameRow payload is 4+2+2+DOWNSAMPLED_WIDTH
-        # = 328 B at factor 2, wrapped in a SpacePacket of at most
+        # = 328 B at the native width of 320, wrapped in a SpacePacket of at most
         # FW_COM_BUFFER_MAX_SIZE (1024) + 6. The largest pool request is
         # the framer's ComCfg.TmFrameFixedSize (1064); commsBuffSize also
         # bounds the inbound TC datagram, so leave 2x margin. The count

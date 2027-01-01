@@ -7,11 +7,17 @@ deployment needs:
 - keeps the high-rate frame/palette telemetry realtime-only (never
   archived, never parameter-cached),
 - launches the flight software binary alongside YAMCS,
-- fetches the shareware WAD first if it is missing.
+- fetches the shareware DOOM WAD first if it is missing,
+- selects the game: DOOM (default) or Chex Quest (--game chex).
 
 Run from anywhere inside the fprime-stress-reference checkout:
 
     fprime-doom
+    fprime-doom --game chex
+
+Chex Quest is never fetched implicitly: its files (chex.wad, chex.deh)
+are General Mills' property and must be supplied by a user who has the
+right to use them.
 """
 import argparse
 import os
@@ -27,6 +33,16 @@ REALTIME_ONLY_CHANNELS = [
 ]
 WEB_EXTENSION_RELATIVE = Path("lib/fprime-stress/yamcs-plugin/doom-display")
 DEPLOYMENT_NAME = "FprimeStressReference_ReferenceDeployment"
+# Read by the flight software binary when it is launched without -g;
+# fprime-yamcs cannot forward option arguments to the binary.
+GAME_ENVIRONMENT_VARIABLE = "FPRIME_STRESS_GAME"
+DEFAULT_GAME = "doom"
+# Files each game needs in the deployment's data/ directory. The engine
+# identifies Chex Quest by the WAD name and loads chex.deh from beside it.
+GAME_FILES = {
+    "doom": ["doom1.wad"],
+    "chex": ["chex.wad", "chex.deh"],
+}
 
 
 def find_project_root(start: Path) -> Path:
@@ -55,11 +71,20 @@ def find_deployment_dir(project_root: Path) -> Path:
     return matches[0]
 
 
-def ensure_wad(project_root: Path, deployment_dir: Path) -> None:
-    """ Fetch the shareware WAD via fprime-get-doom when missing """
-    wad = deployment_dir / "data" / "doom1.wad"
-    if wad.is_file():
+def ensure_game_files(game: str, project_root: Path, deployment_dir: Path) -> None:
+    """ Check the selected game's files; only the shareware DOOM WAD is fetched """
+    data = deployment_dir / "data"
+    missing = [name for name in GAME_FILES[game] if not (data / name).is_file()]
+    if not missing:
         return
+    if game != "doom":
+        raise SystemExit(
+            f"[ERROR] Chex Quest was requested but {', '.join(missing)} missing from {data}. "
+            "Chex Quest is General Mills' property and is not fetched automatically: "
+            "place your own chex.wad and chex.deh there (see the README) and retry. "
+            "DOOM was not started in its place."
+        )
+    wad = data / missing[0]
     print(f"[INFO] {wad} missing; fetching shareware WAD with fprime-get-doom")
     result = subprocess.run(["fprime-get-doom"], cwd=project_root)
     if result.returncode != 0 or not wad.is_file():
@@ -76,7 +101,16 @@ def parse_args(argv):
                         help="fprime-stress-reference checkout root [default: auto-detected]")
     parser.add_argument("--no-app", action="store_true",
                         help="Do not launch the flight software binary (attach your own)")
-    return parser.parse_known_args(argv)
+    parser.add_argument("--game", choices=sorted(GAME_FILES), default=None,
+                        help="Game the flight software runs: doom or chex (Chex Quest; needs your own "
+                             f"chex.wad and chex.deh) [default: ${GAME_ENVIRONMENT_VARIABLE}, else {DEFAULT_GAME}]. "
+                             "Ignored with --no-app")
+    args, passthrough = parser.parse_known_args(argv)
+    if args.game is None:
+        args.game = os.environ.get(GAME_ENVIRONMENT_VARIABLE) or DEFAULT_GAME
+        if args.game not in GAME_FILES:
+            parser.error(f"{GAME_ENVIRONMENT_VARIABLE}={args.game!r}: expected one of {', '.join(sorted(GAME_FILES))}")
+    return args, passthrough
 
 
 def main(argv=None):
@@ -98,7 +132,7 @@ def main(argv=None):
     else:
         if not app.is_file():
             raise SystemExit(f"[ERROR] Missing flight software binary: {app}")
-        ensure_wad(project_root, deployment_dir)
+        ensure_game_files(args.game, project_root, deployment_dir)
         command += ["--app", str(app)]
     command += passthrough
 
@@ -111,11 +145,14 @@ def main(argv=None):
             empty_config = Path(handle.name)
         command += ["-c", str(empty_config)]
 
-    print(f"[INFO] fprime-doom: {' '.join(command)}")
+    # The binary launched by fprime-yamcs inherits this environment.
+    environment = dict(os.environ)
+    environment[GAME_ENVIRONMENT_VARIABLE] = args.game
+    print(f"[INFO] fprime-doom: game={args.game}: {' '.join(command)}")
     print("[INFO] YAMCS web UI: http://localhost:8090 - click the DOOM button, then Start.")
     try:
         # Run from the project root so the binary's relative WAD search works.
-        return subprocess.run(command, cwd=project_root).returncode
+        return subprocess.run(command, cwd=project_root, env=environment).returncode
     finally:
         if empty_config is not None:
             empty_config.unlink(missing_ok=True)

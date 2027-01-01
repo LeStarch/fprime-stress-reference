@@ -3,9 +3,11 @@
 # Each Doom FrameRow channel (and PaletteOut) gets its own packet so
 # the packetizer ships every row with a fixed, statically-known layout
 # that ground systems (YAMCS/XTCE) can decode without per-entry
-# discrimination. This list is written for Doom.DOWNSAMPLE_FACTOR = 2:
+# discrimination. This list is written for Doom.DOWNSAMPLED_HEIGHT =
+# 200 (the library default: native 320x200 frame, DOWNSAMPLE_FACTOR 1):
 # FrameRow000..199 are packetized, FrameRow200..399 are listed under
-# `omit` below and are not downlinked. Update it with the factor.
+# `omit` below and are not downlinked. Update it with the frame
+# geometry (DOOM_FRAME_SCALE / DOWNSAMPLE_FACTOR).
 telemetry packets ReferenceDeploymentPackets {
 
   packet Engine id 1 group 1 {
