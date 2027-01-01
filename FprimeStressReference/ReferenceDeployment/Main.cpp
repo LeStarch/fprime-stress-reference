@@ -142,7 +142,7 @@ void printUsage(const char* app) {
         "    -w wad_path  Path to the game WAD file (default: first existing\n"
         "                 candidate near the binary; for doom, else\n"
         "                 %s)\n"
-        "                 Chex Quest must be named chex.wad, with chex.deh beside it\n"
+        "                 Chex Quest must be named chex.wad (any letter case)\n"
         "    -S           Auto-start the DOOM engine on boot\n"
         "    -h           Print this usage text and exit\n",
         app, GAME_ENVIRONMENT_VARIABLE, DEFAULT_GAME.wadCandidates[0]);

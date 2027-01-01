@@ -15,9 +15,9 @@ Run from anywhere inside the fprime-stress-reference checkout:
     fprime-doom
     fprime-doom --game chex
 
-Chex Quest is never fetched implicitly: its files (chex.wad, chex.deh)
-are General Mills' property and must be supplied by a user who has the
-right to use them.
+Chex Quest is never fetched implicitly: chex.wad is General Mills' property, so a
+user who has the right to use it fetches it explicitly with
+`fprime-get-doom --game chex`.
 """
 import argparse
 import os
@@ -38,10 +38,10 @@ DEPLOYMENT_NAME = "FprimeStressReference_ReferenceDeployment"
 GAME_ENVIRONMENT_VARIABLE = "FPRIME_STRESS_GAME"
 DEFAULT_GAME = "doom"
 # Files each game needs in the deployment's data/ directory. The engine
-# identifies Chex Quest by the WAD name and loads chex.deh from beside it.
+# identifies Chex Quest by the WAD name; no chex.deh is needed.
 GAME_FILES = {
     "doom": ["doom1.wad"],
-    "chex": ["chex.wad", "chex.deh"],
+    "chex": ["chex.wad"],
 }
 
 
@@ -81,7 +81,7 @@ def ensure_game_files(game: str, project_root: Path, deployment_dir: Path) -> No
         raise SystemExit(
             f"[ERROR] Chex Quest was requested but {', '.join(missing)} missing from {data}. "
             "Chex Quest is General Mills' property and is not fetched automatically: "
-            "place your own chex.wad and chex.deh there (see the README) and retry. "
+            "if you have the right to use it, run `fprime-get-doom --game chex` (see the README) and retry. "
             "DOOM was not started in its place."
         )
     wad = data / missing[0]
@@ -102,8 +102,8 @@ def parse_args(argv):
     parser.add_argument("--no-app", action="store_true",
                         help="Do not launch the flight software binary (attach your own)")
     parser.add_argument("--game", choices=sorted(GAME_FILES), default=None,
-                        help="Game the flight software runs: doom or chex (Chex Quest; needs your own "
-                             f"chex.wad and chex.deh) [default: ${GAME_ENVIRONMENT_VARIABLE}, else {DEFAULT_GAME}]. "
+                        help="Game the flight software runs: doom or chex (Chex Quest; run "
+                             f"`fprime-get-doom --game chex` first) [default: ${GAME_ENVIRONMENT_VARIABLE}, else {DEFAULT_GAME}]. "
                              "Ignored with --no-app")
     args, passthrough = parser.parse_known_args(argv)
     if args.game is None:

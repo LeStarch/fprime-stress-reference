@@ -15,8 +15,8 @@ and, from the project checkout, automatically:
   `build-artifacts/`,
 - fetches the shareware DOOM WAD with `fprime-get-doom` if it is missing,
 - selects the game the flight software runs (`--game doom|chex`, passed
-  to the binary as `FPRIME_STRESS_GAME`); Chex Quest needs your own
-  `chex.wad` and `chex.deh` in the deployment's `data/` directory, is
+  to the binary as `FPRIME_STRESS_GAME`); Chex Quest needs `chex.wad` in the
+  deployment's `data/` directory (`fprime-get-doom --game chex`), is
   never fetched implicitly, and is never replaced by DOOM when missing,
 - loads the `doom-display` yamcs-web extension from
   `lib/fprime-stress/yamcs-plugin/`,

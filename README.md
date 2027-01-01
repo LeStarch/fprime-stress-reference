@@ -102,9 +102,12 @@ DOOM is the default. One option selects Chex Quest instead:
 `-g` (and `FPRIME_STRESS_GAME`, which the binary reads when `-g` is
 absent because the ground launchers cannot pass options to it) selects
 which WAD the default search looks for: `doom1.wad` or `chex.wad`, in
-the same three locations. The engine identifies Chex Quest by the file
-name `chex.wad` and loads `chex.deh` from the same directory, so both
-files go in `build-artifacts/<platform>/<deployment>/data/`.
+the same three locations. The library identifies Chex Quest by the file
+name `chex.wad` alone (any letter case) and has the play changes of
+`chex.deh` built in, so no `chex.deh` is needed. Chex Quest is not
+fetched for you: if you have the right to use it, run
+`fprime-get-doom --game chex` once, which puts the verified `chex.wad`
+in `build-artifacts/<platform>/<deployment>/data/`.
 
 The selected game is never replaced by the other one. If its files are
 missing, `fprime-doom` stops with an error before launching anything,
@@ -200,7 +203,7 @@ launch:
 
 ```sh
 fprime-doom               # DOOM
-fprime-doom --game chex   # Chex Quest (needs your own chex.wad + chex.deh)
+fprime-doom --game chex   # Chex Quest (run `fprime-get-doom --game chex` first)
 ```
 
 Open http://localhost:8090, click the floating **DOOM** button, press
