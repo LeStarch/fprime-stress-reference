@@ -31,9 +31,10 @@ Recording** (download sent commands as an F Prime `.seq` file).
 Requires a JDK on the PATH (fprime-yamcs requirement; the pinned wheel
 ships the prebuilt plugin jar, so Maven is not needed).
 
-Stopping: Ctrl-C, Ctrl-\\, closing the terminal, or SIGTERM, SIGHUP or
-SIGQUIT sent to `fprime-doom`, stops everything it started (`fprime-yamcs`, YAMCS, the flight software and
-the helper processes) and frees the ports. It first asks for an orderly
+Stopping: `Ctrl-C`, `Ctrl-\`, closing the terminal, or SIGTERM, SIGHUP
+or SIGQUIT sent to `fprime-doom`, stops everything it started
+(`fprime-yamcs`, YAMCS, the flight software and the helper processes)
+and frees the ports. It first asks for an orderly
 shutdown, and kills what is still running after 15 seconds, or at once
 on a second signal. The exit code is 128 plus the signal number. If
 `fprime-yamcs` exits by itself, `fprime-doom` stops the rest and exits
